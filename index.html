@@ -1,50 +1,259 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#efefef">
   <title>Jonas Krantz</title>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&display=swap" rel="stylesheet">
+
   <style>
-    body {
-      background-color: #f2f2f2;
-      font-family: 'Inter', Arial, sans-serif;
-      font-size: 14px;
-      color: #333;
-      text-align: center;
-      margin: 0;
-      padding: 60px 20px;
+    :root {
+      --paper: #efefef;
+      color-scheme: light;
     }
 
-    img {
-      max-width: 600px;
+    * {
+      box-sizing: border-box;
+    }
+
+    html, body {
+      margin: 0;
+      min-height: 100%;
+    }
+
+    body {
+      background: var(--paper);
+      transition: background-color 2s ease;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    main {
+      min-height: 100vh;
+      min-height: 100svh;
+      display: grid;
+      place-items: center;
+      padding: clamp(20px, 5vw, 64px);
+    }
+
+    .print {
+      display: block;
+      position: relative;
+      isolation: isolate;
+      width: min(600px, 100%);
+      padding: 0;
+      border: 0;
+      background: transparent;
+      appearance: none;
+      color: inherit;
+      cursor: crosshair;
+      line-height: 0;
+      touch-action: manipulation;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    .print:focus-visible {
+      outline: 1px solid currentColor;
+      outline-offset: 7px;
+    }
+
+    .print img {
+      display: block;
       width: 100%;
       height: auto;
-      margin-bottom: 30px;
-      border-radius: 0px;
+      aspect-ratio: 1000 / 714;
+      filter: grayscale(1);
+      transform: translateZ(0);
+      transition: filter 240ms ease;
+      pointer-events: none;
+      -webkit-user-drag: none;
     }
 
-    h1 {
-      font-size: 14px;
-      font-weight: 600;
-      margin-bottom: 15px;
-      color: #111;
+    .print::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background: radial-gradient(
+        ellipse 42% 52% at var(--x, 50%) var(--y, 50%),
+        rgba(255,255,255,.17),
+        rgba(255,255,255,0) 100%
+      );
+      opacity: 0;
+      mix-blend-mode: screen;
+      transition: opacity 450ms ease;
+      pointer-events: none;
     }
 
-    p {
-      font-size: 14px;
-      line-height: 1.6;
-      max-width: 600px;
-      margin: 0 auto;
-      color: #555;
+    .print.lit::after {
+      opacity: 1;
+    }
+
+    .print.negative img {
+      filter: grayscale(1) invert(1);
+    }
+
+    .print.negative::after {
+      opacity: 0;
+    }
+
+    @media (max-height: 540px) and (orientation: landscape) {
+      .print {
+        width: min(600px, 100%, calc((100svh - 48px) * 1000 / 714));
+      }
+
+      main {
+        padding: 24px;
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      body, .print img, .print::after {
+        transition: none;
+      }
     }
   </style>
 </head>
+
 <body>
+  <main>
+    <button class="print" type="button"
+      aria-label="Photograph. Hold to see the negative.">
 
-  <img src="https://i.imgur.com/FXWsTA3.jpeg" alt="camera">
-  <h1></h1>
-  <p></p>
+      <img
+        src="https://i.imgur.com/FXWsTA3.jpeg"
+        width="1000"
+        height="714"
+        alt="Black-and-white photograph of a person holding a camera in front of a mirror."
+        draggable="false"
+        fetchpriority="high"
+      >
 
+    </button>
+  </main>
+
+  <script>
+    (() => {
+      const print = document.querySelector('.print');
+      const root = document.documentElement;
+      const theme = document.querySelector('meta[name="theme-color"]');
+      const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
+
+      let heldPointer = null;
+      let heldKey = false;
+
+      // Background changes according to local time.
+
+      function setPaper() {
+        const now = new Date();
+        const hour = now.getHours() + now.getMinutes() / 60;
+        const daylight = (1 - Math.cos(hour * Math.PI / 12)) / 2;
+        const tone = Math.round(32 + 207 * Math.pow(daylight, 0.6));
+        const paper = 'rgb(' + tone + ',' + tone + ',' + tone + ')';
+
+        root.style.setProperty('--paper', paper);
+        root.style.colorScheme = tone < 115 ? 'dark' : 'light';
+        theme.setAttribute('content', paper);
+      }
+
+      setPaper();
+      setInterval(setPaper, 60000);
+
+      document.addEventListener('visibilitychange', () => {
+        if (!document.hidden) setPaper();
+      });
+
+      // Light follows the cursor across the photograph.
+
+      function lightAt(event) {
+        const rect = print.getBoundingClientRect();
+
+        print.style.setProperty(
+          '--x',
+          ((event.clientX - rect.left) / rect.width * 100) + '%'
+        );
+
+        print.style.setProperty(
+          '--y',
+          ((event.clientY - rect.top) / rect.height * 100) + '%'
+        );
+
+        if (!reduced.matches && event.pointerType !== 'touch') {
+          print.classList.add('lit');
+        }
+      }
+
+      // Press and hold to reveal the negative.
+
+      function updateNegative() {
+        print.classList.toggle(
+          'negative',
+          heldPointer !== null || heldKey
+        );
+      }
+
+      function releasePointer(event) {
+        if (heldPointer !== event.pointerId) return;
+
+        heldPointer = null;
+        updateNegative();
+
+        if (event.pointerType === 'touch') {
+          print.classList.remove('lit');
+        }
+      }
+
+      function reset() {
+        heldPointer = null;
+        heldKey = false;
+        print.classList.remove('lit', 'negative');
+      }
+
+      print.addEventListener('pointerenter', lightAt);
+
+      print.addEventListener('pointermove', lightAt, {
+        passive: true
+      });
+
+      print.addEventListener('pointerleave', () => {
+        print.classList.remove('lit');
+      });
+
+      print.addEventListener('pointerdown', event => {
+        if (!event.isPrimary || event.button !== 0 || heldPointer !== null) {
+          return;
+        }
+
+        heldPointer = event.pointerId;
+        print.setPointerCapture(event.pointerId);
+        lightAt(event);
+        updateNegative();
+      });
+
+      print.addEventListener('pointerup', releasePointer);
+      print.addEventListener('pointercancel', releasePointer);
+      print.addEventListener('lostpointercapture', releasePointer);
+
+      print.addEventListener('keydown', event => {
+        if (event.key === ' ' || event.key === 'Enter') {
+          event.preventDefault();
+          heldKey = true;
+          updateNegative();
+        }
+      });
+
+      print.addEventListener('keyup', event => {
+        if (event.key === ' ' || event.key === 'Enter') {
+          event.preventDefault();
+          heldKey = false;
+          updateNegative();
+        }
+      });
+
+      print.addEventListener('blur', reset);
+      window.addEventListener('blur', reset);
+
+    })();
+  </script>
 </body>
 </html>
